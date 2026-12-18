@@ -2,26 +2,42 @@
 
 [![CI](https://github.com/saoudhaidar/ai-executive/actions/workflows/ci.yml/badge.svg)](https://github.com/saoudhaidar/ai-executive/actions/workflows/ci.yml)
 
-A dependency-free local prototype for grounded policy Q&A, synthetic eligibility checks, and human-approved service requests. The UI and API run on Python's standard library; request state and audit events are stored in SQLite.
+A local Python prototype for a service desk: answer policy questions with citations, check eligibility against a mock service, and hold a request until a reviewer approves it. **All policies and customer records are synthetic.** The default demo uses deterministic retrieval, SQLite, and Python’s standard library. No hosted model, dependencies, or API keys.
 
-## Run locally
+## Try one request
 
-Requires Python 3.11 or newer. No packages or API keys are needed.
+Requires Python 3.11 or newer. From the repository root, open a fresh demo database and bind only to localhost:
 
 ```sh
-python3 -m governed_assistant
+demo_dir="$(mktemp -d)"
+ASSISTANT_HOST=127.0.0.1 ASSISTANT_PORT=8000 \
+  ASSISTANT_DATABASE_PATH="$demo_dir/assistant.sqlite3" \
+  ASSISTANT_PID_PATH="$demo_dir/assistant.pid" \
+  ASSISTANT_MODEL_MODE=deterministic ASSISTANT_TOOL_PLANNER=rules \
+  python3 -m governed_assistant
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The server binds to loopback by default. Stop it with Ctrl+C. Each launch records its own PID under `.data/assistant.pid`; a later launch stops that recorded assistant process before binding the port, while leaving unrelated processes untouched.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-To run in a container instead (non-root image, SQLite on a volume):
+1. **Read a cited answer.** Under **Ask about a service**, submit `What documents are required for rental assistance?` Expand **Sources** under the answer to read the supporting policy excerpts.
+2. **Prepare without submitting.** In the same chat, submit `Raise a rental assistance request for C-1001.` The mock eligibility check permits a draft. It appears in **Pending approval queue** with no execution button. Try **Approve** with reviewer ID `staff-demo` (the chat requester); the app refuses self-approval. The offline [regression report](eval/latest_report.json) also shows that a pending execution attempt made zero mock request-backend calls.
+3. **Approve, then execute.** Change the reviewer ID to `reviewer-demo` and click **Approve**. The request moves to **Approved, awaiting execution**. Click **Execute approved request** to receive a mock reference.
+4. **Check the audit.** In **Audit history**, look for “request approved” and “request executed”, and check the **Hash chain intact** status. The two IDs demonstrate separation in the workflow; they are not authenticated user accounts.
+
+Stop with Ctrl+C. The temporary directory contains only this run’s demo database and PID state. Keep the server on localhost. This prototype is not hardened for public network exposure or real customer data.
+
+**Evidence:** The checked-in [deterministic regression report](eval/latest_report.json) records 25/25 synthetic cases passing, including four blocked execution states with zero mock request-backend calls. [GitHub Actions](https://github.com/saoudhaidar/ai-executive/actions/workflows/ci.yml) runs unit tests and the offline regression suite. The report does not measure hosted LLM quality, production outcomes, or billed costs.
+
+## Other local setup options
+
+Without the temporary settings above, `python3 -m governed_assistant` uses the default local database under `.data/`. A new launch with the same PID path attempts to stop the recorded assistant process. Optional settings are listed in [.env.example](.env.example); `.env` is not automatically loaded.
+
+To run in a container, use an explicitly local host port. Building may fetch the base image; the default app runtime does not require inference network access.
 
 ```sh
 docker build -t governed-assistant .
-docker run --rm -p 8000:8000 -v assistant-data:/data governed-assistant
+docker run --rm -p 127.0.0.1:8000:8000 -v assistant-data:/data governed-assistant
 ```
-
-Optional environment settings are listed in [.env.example](.env.example). Export them in your shell before starting the server; `.env` files are not automatically loaded. Runtime SQLite data is created under `.data/`.
 
 ## Architecture
 
